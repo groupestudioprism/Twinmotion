@@ -44,6 +44,8 @@
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14 7a4 4 0 0 1 5.6-3.6L17 6l1 1 2.6-2.6A4 4 0 0 1 16 10l-8.5 8.5a2.1 2.1 0 0 1-3-3z"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M20.5 11.5 12 20a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.9 4.9L10 17.8a1.8 1.8 0 0 1-2.6-2.6L15 7.6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h4"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
 </svg>
 
@@ -204,9 +206,21 @@
           </div>
           <div class="chat-messages" id="chatMessages"></div>
         </div>
+        <div class="drop-overlay" id="dropOverlay" hidden>
+          <div class="drop-box">
+            <svg class="ico"><use href="#i-paperclip"/></svg>
+            <strong>Déposez vos fichiers ici</strong>
+            <span>Images (PNG, JPEG, WebP, GIF), PDF, fichiers texte (TXT, CSV, JSON, MD, XML, IFC…)</span>
+          </div>
+        </div>
         <form class="composer" id="composer" autocomplete="off">
-          <textarea id="chatInput" rows="1" placeholder="Ex. : Mets la météo sur pluie légère à 18h et fais un bilan de la scène… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"></textarea>
+          <div class="composer-box" id="composerBox">
+            <div class="attach-list" id="attachList" hidden></div>
+            <textarea id="chatInput" rows="1" placeholder="Ex. : Mets la météo sur pluie légère à 18h et fais un bilan de la scène… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"></textarea>
+          </div>
+          <input id="fileInput" type="file" multiple hidden>
           <div class="composer-actions">
+            <button class="icon-btn" id="btnAttach" type="button" title="Joindre des images ou des fichiers (aussi par glisser-déposer ou Ctrl+V)" aria-label="Joindre des fichiers"><svg class="ico"><use href="#i-paperclip"/></svg></button>
             <button class="icon-btn" id="btnNewChat" type="button" title="Nouvelle conversation" aria-label="Nouvelle conversation"><svg class="ico"><use href="#i-plus"/></svg></button>
             <button class="btn danger" id="btnStop" type="button" hidden><svg class="ico"><use href="#i-stop"/></svg>Arrêter</button>
             <button class="btn primary" id="btnSend" type="submit"><svg class="ico"><use href="#i-send"/></svg>Envoyer</button>

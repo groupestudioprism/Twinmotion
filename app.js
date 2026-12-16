@@ -20,6 +20,13 @@
   const MAX_TOOL_RESULT_CHARS = 60000;
   const MAX_IMAGE_BASE64_CHARS = 6800000; // ≈ 5 Mo binaires
   const LLM_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+  const ATTACH_MAX_FILES = 10;
+  const ATTACH_MAX_FILE_BYTES = 20 * 1024 * 1024;   // 20 Mo par fichier source
+  const ATTACH_MAX_TOTAL_BYTES = 24 * 1024 * 1024;  // 24 Mo encodés par message (limites des API)
+  const ATTACH_IMAGE_MAX_SIDE = 2000;               // px, au-delà l'image est réduite
+  const ATTACH_IMAGE_MAX_B64 = 4500000;             // ≈ 3,4 Mo : sous la limite de 5 Mo par image
+  const ATTACH_MAX_TEXT_CHARS = 150000;
+  const TEXT_EXTENSIONS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'xml', 'html', 'htm', 'css', 'js', 'mjs', 'ts', 'py', 'ps1', 'bat', 'cmd', 'sh', 'log', 'ini', 'cfg', 'conf', 'yaml', 'yml', 'toml', 'sql', 'svg', 'ifc', 'gltf', 'obj', 'mtl', 'dxf', 'cs', 'cpp', 'h', 'java', 'kt', 'srt'];
 
   const PROVIDERS = {
     anthropic: {
@@ -1791,6 +1798,8 @@ Règles :
 - Si un outil échoue ou si la demande n'est pas réalisable avec les outils disponibles, explique-le clairement et propose une alternative.
 - Termine par un court récapitulatif des actions effectuées et de leur résultat (Markdown simple : listes, gras, tableaux si utile).
 
+Pièces jointes : l'utilisateur peut joindre des images, des PDF ou des fichiers texte. Tu les reçois directement pour les analyser, mais les outils Twinmotion ne les reçoivent pas : si une action Twinmotion a besoin d'un fichier (import, texture…), demande son chemin sur le PC ou utilise un outil qui accepte un chemin.
+
 Date et heure locales de l'utilisateur : ${new Date().toLocaleString('fr-FR')}.`;
     if (state.mcp && state.mcp.instructions) s += `\n\nInstructions fournies par le serveur MCP :\n${state.mcp.instructions}`;
     return s;
@@ -2081,6 +2090,188 @@ Date et heure locales de l'utilisateur : ${new Date().toLocaleString('fr-FR')}.`
     };
   }
 
+  /* ---------- Pièces jointes (images, PDF, fichiers texte) ---------- */
+  const attachments = [];
+  let attachSeq = 0;
+  let attachPending = 0;
+
+  function fileExtension(name) {
+    const m = /\.([a-z0-9]+)$/i.exec(String(name || ''));
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  function readAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(new Error('lecture du fichier impossible'));
+      r.readAsDataURL(file);
+    });
+  }
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('format d’image non pris en charge par le navigateur'));
+      img.src = src;
+    });
+  }
+
+  async function prepareImage(file) {
+    const original = await readAsDataURL(file);
+    const img = await loadImage(original);
+    let mime = LLM_IMAGE_TYPES.includes(file.type) ? file.type : '';
+    let dataUrl = original;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const tooLarge = Math.max(w, h) > ATTACH_IMAGE_MAX_SIDE || original.length > ATTACH_IMAGE_MAX_B64;
+    let note = '';
+    if (!mime || tooLarge) {
+      // Conversion / réduction via canvas : PNG conservé si possible, sinon JPEG, puis réduction progressive.
+      let scale = Math.min(1, ATTACH_IMAGE_MAX_SIDE / Math.max(w, h));
+      let usePng = mime === 'image/png';
+      let outW = w;
+      let outH = h;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const canvas = document.createElement('canvas');
+        canvas.width = outW = Math.max(1, Math.round(w * scale));
+        canvas.height = outH = Math.max(1, Math.round(h * scale));
+        const g = canvas.getContext('2d');
+        const outMime = usePng ? 'image/png' : 'image/jpeg';
+        if (!usePng) { g.fillStyle = '#ffffff'; g.fillRect(0, 0, canvas.width, canvas.height); }
+        g.drawImage(img, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvas.toDataURL(outMime, 0.88);
+        mime = outMime;
+        if (dataUrl.length <= ATTACH_IMAGE_MAX_B64) break;
+        if (usePng) usePng = false; else scale *= 0.8;
+      }
+      note = outW !== w ? `réduite ${outW}×${outH}` : (mime !== file.type ? `convertie ${mime.split('/')[1].toUpperCase()}` : `${w}×${h}`);
+      if (dataUrl.length > ATTACH_IMAGE_MAX_B64) throw new Error('image trop lourde même après réduction');
+    }
+    const data = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    return { kind: 'image', mime, data, preview: dataUrl, bytes: Math.round(data.length * 0.75), note: note || `${w}×${h}` };
+  }
+
+  async function prepareAttachment(file) {
+    if (file.size > ATTACH_MAX_FILE_BYTES) throw new Error(`fichier trop volumineux (${fmtBytes(file.size)}, 20 Mo max.)`);
+    const ext = fileExtension(file.name);
+    const type = String(file.type || '').toLowerCase();
+    const base = { id: ++attachSeq, name: file.name || 'fichier', ext };
+    if (type.startsWith('image/') && type !== 'image/svg+xml') {
+      return Object.assign(base, await prepareImage(file));
+    }
+    if (type === 'application/pdf' || ext === 'pdf') {
+      const dataUrl = await readAsDataURL(file);
+      const data = dataUrl.slice(dataUrl.indexOf(',') + 1);
+      return Object.assign(base, { kind: 'pdf', mime: 'application/pdf', data, bytes: Math.round(data.length * 0.75), note: 'PDF' });
+    }
+    const looksText = type.startsWith('text/') || /json|xml|javascript|yaml|csv|x-sh|sql/.test(type) || TEXT_EXTENSIONS.includes(ext);
+    if (looksText) {
+      let text = await file.text();
+      if (/\u0000/.test(text.slice(0, 4000))) throw new Error('fichier binaire non pris en charge');
+      let note = `${text.split('\n').length} lignes`;
+      if (text.length > ATTACH_MAX_TEXT_CHARS) {
+        note = `tronqué à ${ATTACH_MAX_TEXT_CHARS.toLocaleString('fr-FR')} caractères`;
+        text = text.slice(0, ATTACH_MAX_TEXT_CHARS) + `\n… [fichier tronqué : ${text.length} caractères au total]`;
+      }
+      return Object.assign(base, { kind: 'text', mime: type || 'text/plain', text, bytes: text.length, note });
+    }
+    throw new Error('type non pris en charge (images, PDF ou fichiers texte uniquement)');
+  }
+
+  async function addAttachments(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    for (const file of files) {
+      if (attachments.length + attachPending >= ATTACH_MAX_FILES) {
+        toast(`${ATTACH_MAX_FILES} pièces jointes maximum par message.`, 'warn');
+        break;
+      }
+      attachPending++;
+      renderAttachments();
+      try {
+        const att = await prepareAttachment(file);
+        if (att.kind === 'image' && /^image\.(png|jpe?g|gif|webp)$/i.test(att.name)) {
+          att.name = `capture-${fmtClock(new Date()).slice(0, 8).replace(/:/g, '')}.${att.mime.split('/')[1].replace('jpeg', 'jpg')}`;
+        }
+        const total = attachments.reduce((n, a) => n + (a.kind === 'text' ? a.bytes : a.data.length), 0) + (att.kind === 'text' ? att.bytes : att.data.length);
+        if (total > ATTACH_MAX_TOTAL_BYTES) throw new Error('taille totale des pièces jointes trop importante pour un seul message');
+        attachments.push(att);
+      } catch (err) {
+        toast(`${file.name || 'Fichier'} : ${err.message}`, 'error', 6000);
+      } finally {
+        attachPending--;
+        renderAttachments();
+      }
+    }
+    dom.chatInput.focus();
+  }
+
+  function removeAttachment(id) {
+    const i = attachments.findIndex((a) => a.id === id);
+    if (i >= 0) attachments.splice(i, 1);
+    renderAttachments();
+  }
+
+  function clearAttachments() {
+    attachments.length = 0;
+    renderAttachments();
+  }
+
+  function attachmentChip(att, removable) {
+    const visual = att.kind === 'image'
+      ? el('img', { class: 'attach-thumb', src: att.preview, alt: '' })
+      : el('span', { class: 'attach-icon' + (att.kind === 'pdf' ? ' pdf' : ''), text: (att.ext || att.kind).slice(0, 4) });
+    const chip = el('div', { class: 'attach-item', title: att.name },
+      visual,
+      el('span', { class: 'attach-meta' },
+        el('span', { class: 'attach-name', text: att.name }),
+        el('span', { class: 'attach-size', text: `${fmtBytes(att.bytes)} · ${att.note}` })));
+    if (att.kind === 'image') visual.addEventListener('click', () => openLightbox(att.preview));
+    if (removable) {
+      const rm = el('button', { class: 'icon-btn attach-remove', type: 'button', title: 'Retirer', 'aria-label': `Retirer ${att.name}` }, icon('i-x'));
+      rm.addEventListener('click', () => removeAttachment(att.id));
+      chip.append(rm);
+    }
+    return chip;
+  }
+
+  function renderAttachments() {
+    const box = dom.attachList;
+    box.textContent = '';
+    for (const att of attachments) box.append(attachmentChip(att, true));
+    for (let i = 0; i < attachPending; i++) {
+      box.append(el('div', { class: 'attach-item loading' }, el('span', { class: 'attach-icon' }, el('span', { class: 'spinner' })), el('span', { class: 'attach-meta' }, el('span', { class: 'attach-name', text: 'Préparation…' }))));
+    }
+    box.hidden = !box.children.length;
+  }
+
+  /** Construit le contenu « utilisateur » au format du fournisseur (texte + pièces jointes). */
+  function buildUserContent(provider, text, files) {
+    if (!files.length) return text;
+    const prompt = text || (files.length > 1 ? 'Voici des fichiers joints.' : 'Voici un fichier joint.');
+    const textFiles = files.filter((f) => f.kind === 'text').map((f) => `Contenu du fichier joint « ${f.name} » :\n\n${f.text}`);
+    if (provider === 'anthropic') {
+      const blocks = [];
+      for (const f of files) {
+        if (f.kind === 'image') blocks.push({ type: 'image', source: { type: 'base64', media_type: f.mime, data: f.data } });
+        else if (f.kind === 'pdf') blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data }, title: f.name });
+      }
+      for (const t of textFiles) blocks.push({ type: 'text', text: t });
+      blocks.push({ type: 'text', text: prompt });
+      return blocks;
+    }
+    const parts = [];
+    for (const f of files) {
+      if (f.kind === 'image') parts.push({ type: 'image_url', image_url: { url: `data:${f.mime};base64,${f.data}` } });
+      else if (f.kind === 'pdf') parts.push({ type: 'file', file: { filename: f.name, file_data: `data:application/pdf;base64,${f.data}` } });
+    }
+    for (const t of textFiles) parts.push({ type: 'text', text: t });
+    parts.push({ type: 'text', text: prompt });
+    return parts;
+  }
+
   /* ---------- Rendu des messages ---------- */
   function scrollChatToBottom(force) {
     const box = dom.chatScroll;
@@ -2095,8 +2286,21 @@ Date et heure locales de l'utilisateur : ${new Date().toLocaleString('fr-FR')}.`
     scrollChatToBottom(true);
   }
 
-  function appendUserMessage(text) {
-    appendChatNode(el('div', { class: 'msg user' }, el('div', { class: 'msg-label', text: 'Vous' }), el('div', { class: 'bubble', text })));
+  function appendUserMessage(text, files) {
+    const node = el('div', { class: 'msg user' }, el('div', { class: 'msg-label', text: 'Vous' }));
+    if (files && files.length) {
+      const row = el('div', { class: 'msg-attachments' });
+      for (const f of files) {
+        if (f.kind === 'image') {
+          const img = el('img', { src: f.preview, alt: f.name, title: f.name });
+          img.addEventListener('click', () => openLightbox(f.preview));
+          row.append(img);
+        } else row.append(attachmentChip(f, false));
+      }
+      node.append(row);
+    }
+    if (text) node.append(el('div', { class: 'bubble', text }));
+    appendChatNode(node);
   }
 
   function appendAssistantMessage(text, usage, model) {
@@ -2149,7 +2353,10 @@ Date et heure locales de l'utilisateur : ${new Date().toLocaleString('fr-FR')}.`
 
   async function sendChat(textArg) {
     const text = String(textArg !== undefined ? textArg : dom.chatInput.value).trim();
-    if (!text || chat.busy) return;
+    if (chat.busy) return;
+    if (attachPending) { toast('Pièces jointes en cours de préparation, patientez une seconde…', 'info', 2500); return; }
+    const files = attachments.slice();
+    if (!text && !files.length) return;
     const provider = state.settings.provider;
     const model = currentModel();
     const key = getApiKey(provider);
@@ -2164,6 +2371,10 @@ Date et heure locales de l'utilisateur : ${new Date().toLocaleString('fr-FR')}.`
       appendErrorMessage(`Aucune clé API ${PROVIDERS[provider].label} enregistrée. Renseignez-la dans le panneau « Assistant IA » (elle reste dans ce navigateur). Sans clé, utilisez l’onglet « Manuel ».`, { label: 'Renseigner la clé', run: focusKeyField });
       return;
     }
+    if (provider === 'compatible' && files.some((f) => f.kind === 'pdf')) {
+      toast('Les PDF ne passent pas par une API compatible OpenAI : retirez-les ou utilisez Claude / OpenAI.', 'warn', 6000);
+      return;
+    }
     if (!state.mcp) {
       appendErrorMessage('Non connecté à Twinmotion : le mode chat a besoin de la liste des outils MCP. Cliquez sur « Tester la connexion ».', { label: 'Tester la connexion', run: () => connect() });
       return;
@@ -2175,8 +2386,9 @@ Date et heure locales de l'utilisateur : ${new Date().toLocaleString('fr-FR')}.`
     chat.provider = provider;
     if (textArg === undefined) { dom.chatInput.value = ''; autoResizeInput(); }
 
-    appendUserMessage(text);
-    chat.history.push({ role: 'user', content: text });
+    appendUserMessage(text, files);
+    chat.history.push({ role: 'user', content: buildUserContent(provider, text, files) });
+    clearAttachments();
     const userIndex = chat.history.length - 1;
     let turnsDone = 0;
 
@@ -2225,7 +2437,12 @@ Date et heure locales de l'utilisateur : ${new Date().toLocaleString('fr-FR')}.`
       if (isAbort(err)) appendNotice('Génération interrompue.');
       else appendErrorMessage(err && err.message ? err.message : String(err));
       // Si aucun tour n'a abouti, on retire la question de l'historique pour pouvoir la renvoyer proprement.
-      if (turnsDone === 0 && chat.history.length === userIndex + 1) chat.history.pop();
+      if (turnsDone === 0 && chat.history.length === userIndex + 1) {
+        chat.history.pop();
+        // On remet la demande et ses pièces jointes dans la zone de saisie pour pouvoir la renvoyer.
+        if (!dom.chatInput.value.trim() && textArg === undefined) { dom.chatInput.value = text; autoResizeInput(); }
+        if (!attachments.length && files.length) { attachments.push(...files); renderAttachments(); }
+      }
     } finally {
       typing.hide();
       setChatBusy(false);
@@ -2587,6 +2804,7 @@ Start-TwinmotionMcpProxy -Port $ListenPort -TargetBase $Target
       'customModelField', 'llmCustomModel', 'maxIterations', 'maxTokens', 'confirmTools',
       'toolCount', 'btnRefreshTools', 'toolSearch', 'toolList',
       'chatMeta', 'chatScroll', 'chatEmpty', 'suggestions', 'chatMessages', 'composer', 'chatInput', 'btnNewChat', 'btnStop', 'btnSend',
+      'composerBox', 'attachList', 'fileInput', 'btnAttach', 'dropOverlay',
       'quickCommands', 'manualTool', 'manualToolDesc', 'manualForm', 'rawEditor', 'rawArgs', 'rawToggle', 'btnCopyRequest', 'btnExecute',
       'resultMeta', 'btnClearResult', 'manualResult',
       'logs', 'logsResize', 'btnLogsHead', 'logCount', 'logErrCount', 'logFilter', 'logAutoscroll', 'btnLogsExport', 'btnLogsClear', 'logsBody', 'logsEmpty',
@@ -2663,6 +2881,30 @@ Start-TwinmotionMcpProxy -Port $ListenPort -TargetBase $Target
     });
     dom.chatInput.addEventListener('input', autoResizeInput);
     dom.btnStop.addEventListener('click', stopChat);
+    dom.btnAttach.addEventListener('click', () => dom.fileInput.click());
+    dom.fileInput.addEventListener('change', () => {
+      addAttachments(dom.fileInput.files);
+      dom.fileInput.value = '';
+    });
+    dom.chatInput.addEventListener('paste', (e) => {
+      const files = e.clipboardData ? Array.from(e.clipboardData.files || []) : [];
+      if (files.length) { e.preventDefault(); addAttachments(files); }
+    });
+    let dragDepth = 0;
+    const hasFiles = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    dom.viewChat.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; dom.dropOverlay.hidden = false; });
+    dom.viewChat.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    dom.viewChat.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) dom.dropOverlay.hidden = true; });
+    dom.viewChat.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth = 0;
+      dom.dropOverlay.hidden = true;
+      addAttachments(e.dataTransfer.files);
+    });
+    // Évite que le navigateur ouvre un fichier lâché à côté de la zone de chat.
+    window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+    window.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
     dom.btnNewChat.addEventListener('click', newChat);
 
     // Manuel

@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Client web léger pour piloter Twinmotion 2027.1 via son serveur MCP local (JSON-RPC 2.0 / Streamable HTTP).">
+  <title>Twinmotion MCP Console</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233B82F6' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 2 3 7v10l9 5 9-5V7z'/%3E%3Cpath d='M3 7l9 5 9-5M12 12v10'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css" data-inline>
+</head>
+<body>
+
+<!-- Icônes (sprite SVG interne, aucune dépendance externe) -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="M4 4l16 16M9 2v5M15 2v6M18 8v4a6 6 0 0 1-1 3.3M8.6 16.6A6 6 0 0 1 6 12V8h3M12 18v4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7z"/><path d="M11 13l9-9"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14 7a4 4 0 0 1 5.6-3.6L17 6l1 1 2.6-2.6A4 4 0 0 1 16 10l-8.5 8.5a2.1 2.1 0 0 1-3-3z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+</svg>
+
+<div class="app" id="app">
+
+  <!-- ============ BARRE SUPÉRIEURE ============ -->
+  <header class="topbar">
+    <button class="icon-btn" id="btnSidebar" type="button" title="Afficher / masquer le panneau latéral" aria-label="Afficher ou masquer le panneau latéral">
+      <svg class="ico"><use href="#i-panel"/></svg>
+    </button>
+    <div class="brand">
+      <svg class="ico brand-logo"><use href="#i-cube"/></svg>
+      <span class="brand-name">Twinmotion <strong>MCP Console</strong></span>
+      <span class="brand-tag">2027.1</span>
+    </div>
+    <div class="status-pill" id="statusPill" data-state="disconnected" role="status" aria-live="polite">
+      <span class="dot"></span><span id="statusText">Déconnecté</span>
+    </div>
+    <div class="topbar-meta" id="topbarMeta"></div>
+    <div class="topbar-spacer"></div>
+    <button class="btn ghost sm" id="btnHelp" type="button" title="Aide à la connexion (CORS, proxy, version locale)">
+      <svg class="ico"><use href="#i-help"/></svg><span class="hide-sm">Aide connexion</span>
+    </button>
+    <button class="btn ghost sm" id="btnLogsToggle" type="button" title="Console JSON-RPC (Ctrl+Maj+L)">
+      <svg class="ico"><use href="#i-terminal"/></svg><span class="hide-sm">Console</span>
+      <span class="badge" id="logCountTop">0</span>
+    </button>
+  </header>
+
+  <div class="body">
+
+    <!-- ============ PANNEAU LATÉRAL ============ -->
+    <aside class="sidebar" id="sidebar" aria-label="Configuration">
+
+      <section class="panel">
+        <h2 class="panel-title"><svg class="ico"><use href="#i-plug"/></svg>Serveur MCP Twinmotion</h2>
+
+        <label class="field">
+          <span class="field-label">URL du serveur</span>
+          <input id="mcpUrl" type="url" spellcheck="false" autocomplete="off" placeholder="http://localhost:8100/mcp">
+        </label>
+
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">Délai max. (s)</span>
+            <input id="mcpTimeout" type="number" min="5" max="3600" step="5">
+          </label>
+          <label class="check">
+            <input id="autoConnect" type="checkbox">
+            <span>Connexion auto au démarrage</span>
+          </label>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn primary grow" id="btnConnect" type="button">
+            <svg class="ico"><use href="#i-plug"/></svg>Tester la connexion
+          </button>
+          <button class="btn ghost" id="btnDisconnect" type="button" disabled title="Fermer la session MCP">
+            <svg class="ico"><use href="#i-unplug"/></svg>
+          </button>
+        </div>
+
+        <div class="conn-alert" id="connAlert" hidden></div>
+
+        <dl class="kv" id="serverInfo" hidden></dl>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title"><svg class="ico"><use href="#i-key"/></svg>Assistant IA (langage naturel)</h2>
+
+        <label class="field">
+          <span class="field-label">Fournisseur</span>
+          <select id="llmProvider"></select>
+        </label>
+
+        <label class="field" id="baseUrlField" hidden>
+          <span class="field-label">URL de base (API compatible OpenAI)</span>
+          <input id="llmBaseUrl" type="url" spellcheck="false" placeholder="http://localhost:11434/v1">
+        </label>
+
+        <label class="field">
+          <span class="field-label">Clé API</span>
+          <span class="input-group">
+            <input id="llmKey" type="password" spellcheck="false" autocomplete="off">
+            <button class="icon-btn" id="btnKeyEye" type="button" title="Afficher / masquer la clé" aria-label="Afficher ou masquer la clé"><svg class="ico"><use href="#i-eye"/></svg></button>
+            <button class="icon-btn" id="btnKeyClear" type="button" title="Effacer la clé de ce navigateur" aria-label="Effacer la clé"><svg class="ico"><use href="#i-trash"/></svg></button>
+          </span>
+        </label>
+        <label class="check">
+          <input id="rememberKey" type="checkbox">
+          <span>Mémoriser la clé dans ce navigateur (localStorage)</span>
+        </label>
+
+        <label class="field">
+          <span class="field-label">Modèle</span>
+          <select id="llmModel"></select>
+        </label>
+        <label class="field" id="customModelField" hidden>
+          <span class="field-label">Identifiant du modèle</span>
+          <input id="llmCustomModel" type="text" spellcheck="false" placeholder="ex. llama3.1, qwen2.5…">
+        </label>
+
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">Itérations max.</span>
+            <input id="maxIterations" type="number" min="1" max="50">
+          </label>
+          <label class="field">
+            <span class="field-label">Tokens max.</span>
+            <input id="maxTokens" type="number" min="256" max="64000" step="256">
+          </label>
+        </div>
+        <label class="check">
+          <input id="confirmTools" type="checkbox">
+          <span>Demander confirmation avant chaque appel d'outil</span>
+        </label>
+
+        <p class="hint"><svg class="ico"><use href="#i-info"/></svg>La clé reste dans ce navigateur et n'est envoyée qu'à l'API du fournisseur choisi.</p>
+      </section>
+
+      <section class="panel panel-tools">
+        <h2 class="panel-title">
+          <svg class="ico"><use href="#i-wrench"/></svg>Outils exposés
+          <span class="badge" id="toolCount">0</span>
+          <button class="icon-btn sm push-right" id="btnRefreshTools" type="button" title="Recharger tools/list" aria-label="Recharger la liste des outils" disabled><svg class="ico"><use href="#i-refresh"/></svg></button>
+        </h2>
+        <label class="search">
+          <svg class="ico"><use href="#i-search"/></svg>
+          <input id="toolSearch" type="search" placeholder="Filtrer les outils…" spellcheck="false">
+        </label>
+        <div class="tool-list" id="toolList">
+          <div class="empty">Connectez-vous pour lister les outils exposés par Twinmotion.</div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- ============ ZONE PRINCIPALE ============ -->
+    <main class="main">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" id="tab-chat" role="tab" type="button" data-view="chat" aria-selected="true">
+          <svg class="ico"><use href="#i-chat"/></svg>Chat IA
+        </button>
+        <button class="tab" id="tab-manual" role="tab" type="button" data-view="manual" aria-selected="false">
+          <svg class="ico"><use href="#i-sliders"/></svg>Manuel &amp; commandes rapides
+        </button>
+        <div class="tabs-spacer"></div>
+        <div class="tabs-meta" id="chatMeta"></div>
+      </nav>
+
+      <!-- ----- Vue Chat ----- -->
+      <section class="view active" id="view-chat" role="tabpanel" aria-labelledby="tab-chat">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="chat-empty" id="chatEmpty">
+            <svg class="ico chat-empty-logo"><use href="#i-cube"/></svg>
+            <h1>Pilotez Twinmotion en langage naturel</h1>
+            <p>Décrivez ce que vous voulez faire : l'assistant choisit les outils MCP exposés par Twinmotion, les exécute sur votre poste et vous résume le résultat.</p>
+            <div class="suggestions" id="suggestions"></div>
+          </div>
+          <div class="chat-messages" id="chatMessages"></div>
+        </div>
+        <form class="composer" id="composer" autocomplete="off">
+          <textarea id="chatInput" rows="1" placeholder="Ex. : Mets la météo sur pluie légère à 18h et fais un bilan de la scène… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"></textarea>
+          <div class="composer-actions">
+            <button class="icon-btn" id="btnNewChat" type="button" title="Nouvelle conversation" aria-label="Nouvelle conversation"><svg class="ico"><use href="#i-plus"/></svg></button>
+            <button class="btn danger" id="btnStop" type="button" hidden><svg class="ico"><use href="#i-stop"/></svg>Arrêter</button>
+            <button class="btn primary" id="btnSend" type="submit"><svg class="ico"><use href="#i-send"/></svg>Envoyer</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- ----- Vue Manuel ----- -->
+      <section class="view" id="view-manual" role="tabpanel" aria-labelledby="tab-manual">
+        <div class="manual-scroll">
+          <div class="quick">
+            <div class="section-head">
+              <h3>Commandes rapides</h3>
+              <span class="muted small">Associées automatiquement aux outils détectés · ★ pour épingler un outil</span>
+            </div>
+            <div class="quick-grid" id="quickCommands">
+              <div class="empty">Les commandes rapides apparaîtront après la connexion.</div>
+            </div>
+          </div>
+
+          <div class="manual-grid">
+            <div class="card">
+              <div class="card-head">
+                <h3><svg class="ico"><use href="#i-sliders"/></svg>Exécuter un outil</h3>
+              </div>
+              <div class="card-body">
+                <label class="field">
+                  <span class="field-label">Outil</span>
+                  <select id="manualTool" disabled><option value="">— Aucun outil (non connecté) —</option></select>
+                </label>
+                <div class="tool-desc" id="manualToolDesc"></div>
+                <form id="manualForm" class="tool-form" novalidate></form>
+                <div class="raw-editor" id="rawEditor" hidden>
+                  <label class="field">
+                    <span class="field-label">Arguments (JSON brut)</span>
+                    <textarea id="rawArgs" rows="10" spellcheck="false"></textarea>
+                  </label>
+                </div>
+              </div>
+              <div class="card-foot">
+                <label class="check">
+                  <input id="rawToggle" type="checkbox">
+                  <span>JSON brut</span>
+                </label>
+                <div class="grow"></div>
+                <button class="btn ghost sm" id="btnCopyRequest" type="button" title="Copier la requête JSON-RPC tools/call" disabled><svg class="ico"><use href="#i-copy"/></svg>Requête</button>
+                <button class="btn primary" id="btnExecute" type="button" disabled><svg class="ico"><use href="#i-play"/></svg>Exécuter</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3><svg class="ico"><use href="#i-terminal"/></svg>Résultat</h3>
+                <span class="result-meta" id="resultMeta"></span>
+                <button class="icon-btn sm push-right" id="btnClearResult" type="button" title="Effacer le résultat" aria-label="Effacer le résultat"><svg class="ico"><use href="#i-trash"/></svg></button>
+              </div>
+              <div class="card-body result-body" id="manualResult">
+                <div class="empty">Le résultat de l'outil exécuté s'affichera ici (texte, JSON, images…).</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ============ CONSOLE JSON-RPC ============ -->
+  <section class="logs" id="logs" data-open="false" aria-label="Console JSON-RPC">
+    <div class="logs-resize" id="logsResize" title="Redimensionner"></div>
+    <header class="logs-head">
+      <button class="logs-toggle" id="btnLogsHead" type="button" aria-expanded="false">
+        <svg class="ico chevron"><use href="#i-chevron"/></svg>
+        <svg class="ico"><use href="#i-terminal"/></svg>
+        Console JSON-RPC
+        <span class="badge" id="logCount">0</span>
+        <span class="badge err" id="logErrCount" hidden>0</span>
+      </button>
+      <label class="search sm">
+        <svg class="ico"><use href="#i-search"/></svg>
+        <input id="logFilter" type="search" placeholder="Filtrer (méthode, contenu…)" spellcheck="false">
+      </label>
+      <label class="check sm">
+        <input id="logAutoscroll" type="checkbox" checked>
+        <span>Défilement auto</span>
+      </label>
+      <button class="icon-btn sm" id="btnLogsExport" type="button" title="Exporter les logs (.json)" aria-label="Exporter les logs"><svg class="ico"><use href="#i-download"/></svg></button>
+      <button class="icon-btn sm" id="btnLogsClear" type="button" title="Vider la console" aria-label="Vider la console"><svg class="ico"><use href="#i-trash"/></svg></button>
+    </header>
+    <div class="logs-body" id="logsBody">
+      <div class="empty" id="logsEmpty">Aucun échange pour l'instant. Les requêtes envoyées à Twinmotion et les réponses brutes apparaîtront ici en temps réel.</div>
+    </div>
+  </section>
+</div>
+
+<!-- ============ MODALE D'AIDE CONNEXION ============ -->
+<div class="modal" id="helpModal" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-card">
+    <header class="modal-head">
+      <h2 id="helpTitle"><svg class="ico"><use href="#i-help"/></svg>Connexion à Twinmotion bloquée ?</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Fermer"><svg class="ico"><use href="#i-x"/></svg></button>
+    </header>
+    <div class="modal-body">
+      <div class="diag" id="diagBox"></div>
+
+      <div class="help-step">
+        <div class="step-num">1</div>
+        <div class="step-content">
+          <h3>Ouvrir la version locale (file://)</h3>
+          <p>Téléchargez un <code>index.html</code> autonome (CSS et JS intégrés), enregistrez-le sur votre PC puis ouvrez-le par double-clic. Cela supprime les blocages liés à HTTPS → HTTP (Mixed Content, accès au réseau local).</p>
+          <p class="note"><svg class="ico"><use href="#i-info"/></svg><span>Une page ouverte en <code>file://</code> a l'origine « null » : si Twinmotion n'envoie <em>aucun</em> en-tête CORS, la lecture de ses réponses restera bloquée. Dans ce cas, utilisez le proxy de l'étape 2 (il fonctionne aussi bien depuis GitHub Pages que depuis la version locale).</span></p>
+          <div class="btn-row">
+            <button class="btn ghost" id="btnDownloadStandalone" type="button"><svg class="ico"><use href="#i-download"/></svg>Télécharger index.html autonome</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="help-step">
+        <div class="step-num">2</div>
+        <div class="step-content">
+          <h3>Lancer le mini-proxy CORS PowerShell (recommandé)</h3>
+          <p>Natif Windows, rien à installer. Il écoute sur un port local, transmet tout au serveur MCP de Twinmotion et ajoute les en-têtes <code>Access-Control-Allow-Origin: *</code>, <code>Access-Control-Expose-Headers: Mcp-Session-Id</code> et <code>Access-Control-Allow-Private-Network</code>.</p>
+          <div class="field-row">
+            <label class="field">
+              <span class="field-label">Port du proxy</span>
+              <input id="proxyPort" type="number" min="1024" max="65535">
+            </label>
+            <label class="field grow2">
+              <span class="field-label">Cible (serveur MCP Twinmotion)</span>
+              <input id="proxyTarget" type="text" readonly>
+            </label>
+          </div>
+          <ol class="howto">
+            <li>Ouvrez <strong>Windows PowerShell</strong> (menu Démarrer → « PowerShell »).</li>
+            <li>Collez le script ci-dessous puis appuyez sur <kbd>Entrée</kbd>. Laissez la fenêtre ouverte (<kbd>Ctrl</kbd>+<kbd>C</kbd> pour arrêter).</li>
+            <li>Cliquez sur « Utiliser le proxy » : l'URL devient <code id="proxyUrlLabel">http://localhost:8101/mcp</code>, puis testez la connexion.</li>
+          </ol>
+          <pre class="code-block" id="psScript"></pre>
+          <div class="btn-row">
+            <button class="btn ghost" id="btnCopyPs" type="button"><svg class="ico"><use href="#i-copy"/></svg>Copier le script</button>
+            <button class="btn ghost" id="btnDownloadPs" type="button"><svg class="ico"><use href="#i-download"/></svg>Télécharger .ps1</button>
+            <button class="btn primary" id="btnUseProxy" type="button"><svg class="ico"><use href="#i-plug"/></svg>Utiliser le proxy</button>
+          </div>
+          <p class="note"><svg class="ico"><use href="#i-info"/></svg><span>Fichier .ps1 téléchargé : lancez-le avec <code>powershell -ExecutionPolicy Bypass -File .\twinmotion-mcp-proxy.ps1</code>. Si Windows répond « Accès refusé », relancez PowerShell en administrateur ou changez de port.</span></p>
+        </div>
+      </div>
+
+      <div class="help-step">
+        <div class="step-num">3</div>
+        <div class="step-content">
+          <h3>Vérifications rapides</h3>
+          <ul class="checklist">
+            <li>Twinmotion 2027.1 est lancé et son serveur MCP est activé (port <strong>8100</strong> par défaut).</li>
+            <li>L'URL se termine bien par <code>/mcp</code>.</li>
+            <li>Chrome / Edge sur GitHub Pages : acceptez l'invite « accéder aux appareils de votre réseau local » si elle apparaît (icône à gauche de la barre d'adresse sinon).</li>
+            <li>Safari bloque les requêtes HTTPS → <code>http://localhost</code> : utilisez Chrome, Edge, Firefox ou la version locale.</li>
+            <li>Un pare-feu ou un antivirus peut bloquer le port : testez <code>http://localhost:8100/mcp</code> directement dans un onglet.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="app.js" data-inline></script>
+</body>
+</html>
